@@ -2,7 +2,7 @@ import os
 import sys
 import subprocess
 
-BUILTINS = {"echo", "exit", "type", "pwd", "cd"}
+BUILTINS = {"echo", "exit", "type", "pwd", "cd", "jobs"} 
 
 
 def find_executable(command):
@@ -147,6 +147,9 @@ def execute_builtin(parts):
         if path:
             return f"{target} is {path}\n"
         return f"{target}: not found\n"
+
+    if cmd == "jobs":
+        return ""
 
     return ""
 
