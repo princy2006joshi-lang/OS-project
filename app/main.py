@@ -4,6 +4,10 @@ import subprocess
 
 BUILTINS = {"echo", "exit", "type", "pwd", "cd", "jobs"} 
 
+# Background job tracking
+job_counter = 0
+background_jobs = {} 
+
 
 def find_executable(command):
     for directory in os.environ.get("PATH", "").split(os.pathsep):
@@ -110,24 +114,39 @@ def parse_redirection(parts):
     return result, out_file, err_file, append_out, append_err
 
 
-def run_external(cmd, args, out_file, err_file, append_out, append_err):
+def run_external(cmd, args, out_file, err_file, append_out, append_err, background=False):
     exe = find_executable(cmd)
 
     stdout_f = open(out_file, "a" if append_out else "w") if out_file else None
     stderr_f = open(err_file, "a" if append_err else "w") if err_file else None
 
     try:
-        subprocess.run(
-            [cmd] + args,
-            executable=exe,
-            stdout=stdout_f,
-            stderr=stderr_f
-        )
-    finally:
+        if background:
+            process = subprocess.Popen(
+                [cmd] + args,
+                executable=exe,
+                stdout=stdout_f,
+                stderr=stderr_f
+            )
+            return process
+        else:
+            subprocess.run(
+                [cmd] + args,
+                executable=exe,
+                stdout=stdout_f,
+                stderr=stderr_f
+            )
+            if stdout_f:
+                stdout_f.close()
+            if stderr_f:
+                stderr_f.close()
+            return None
+    except:
         if stdout_f:
             stdout_f.close()
         if stderr_f:
             stderr_f.close()
+        raise
 
 
 def execute_builtin(parts):
@@ -155,6 +174,8 @@ def execute_builtin(parts):
 
 
 def main():
+    global job_counter, background_jobs
+    
     while True:
         sys.stdout.write("$ ")
         sys.stdout.flush()
@@ -167,6 +188,14 @@ def main():
         parts = tokenize(line)
         if not parts:
             continue
+
+        # Check for & token (background job)
+        background = False
+        if parts and parts[-1] == "&":
+            background = True
+            parts = parts[:-1]
+            if not parts:
+                continue
 
         parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
         cmd = parts[0]
@@ -205,7 +234,13 @@ def main():
             continue
 
         if find_executable(cmd):
-            run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
+            if background:
+                job_counter += 1
+                process = run_external(cmd, parts[1:], out_file, err_file, append_out, append_err, background=True)
+                background_jobs[job_counter] = (job_counter, process.pid, line)
+                print(f"[{job_counter}] {process.pid}")
+            else:
+                run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
         else:
             print(f"{cmd}: command not found")
 
