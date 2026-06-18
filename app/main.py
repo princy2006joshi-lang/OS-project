@@ -97,7 +97,6 @@ def parse_redirection(parts):
 def run_external(cmd, args, out_file, err_file):
     exe = find_executable(cmd)
 
-    # 🔥 CRITICAL FIX: CREATE FILES FIRST (NOT inside subprocess)
     stdout_f = open(out_file, "w") if out_file else None
     stderr_f = open(err_file, "w") if err_file else None
 
@@ -153,6 +152,12 @@ def main():
         parts, out_file, err_file = parse_redirection(parts)
         cmd = parts[0]
 
+        # 🔥 CRITICAL FIX: ALWAYS CREATE FILES FIRST
+        if out_file:
+            open(out_file, "w").close()
+        if err_file:
+            open(err_file, "w").close()
+
         if cmd == "exit":
             break
 
@@ -184,10 +189,6 @@ def main():
             run_external(cmd, parts[1:], out_file, err_file)
         else:
             print(f"{cmd}: command not found")
-
-            # ALSO ensure stderr file exists here
-            if err_file:
-                open(err_file, "w").close()
 
 
 if __name__ == "__main__":
