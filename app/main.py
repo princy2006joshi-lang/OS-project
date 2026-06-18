@@ -30,52 +30,58 @@ def main():
         if not parts:
             continue
 
-        if parts[0] == "exit":
+        cmd = parts[0]
+
+        if cmd == "exit":
             break
 
-        elif parts[0] == "echo":
+        elif cmd == "echo":
             print(" ".join(parts[1:]))
 
-        elif parts[0] == "pwd":
+        elif cmd == "pwd":
             print(os.getcwd())
 
-        elif parts[0] == "cd":
+        elif cmd == "cd":
             if len(parts) < 2:
                 continue
 
             directory = parts[1]
+
+            # Handle ~ expansion
+            if directory == "~":
+                directory = os.getenv("HOME")
 
             try:
                 os.chdir(directory)
             except FileNotFoundError:
                 print(f"cd: {directory}: No such file or directory")
 
-        elif parts[0] == "type":
+        elif cmd == "type":
             if len(parts) < 2:
                 continue
 
-            cmd = parts[1]
+            target = parts[1]
 
-            if cmd in BUILTINS:
-                print(f"{cmd} is a shell builtin")
+            if target in BUILTINS:
+                print(f"{target} is a shell builtin")
             else:
-                executable = find_executable(cmd)
+                executable = find_executable(target)
 
                 if executable:
-                    print(f"{cmd} is {executable}")
+                    print(f"{target} is {executable}")
                 else:
-                    print(f"{cmd}: not found")
+                    print(f"{target}: not found")
 
         else:
-            executable = find_executable(parts[0])
+            executable = find_executable(cmd)
 
             if executable:
                 subprocess.run(
-                    [parts[0]] + parts[1:],
+                    [cmd] + parts[1:],
                     executable=executable
                 )
             else:
-                print(f"{parts[0]}: command not found")
+                print(f"{cmd}: command not found")
 
 
 if __name__ == "__main__":
