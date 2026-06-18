@@ -149,6 +149,55 @@ def run_external(cmd, args, out_file, err_file, append_out, append_err, backgrou
         raise
 
 
+def reap_background_jobs():
+    """Check for completed background jobs and display them as Done, then remove them."""
+    global background_jobs
+    
+    output = []
+    job_numbers = sorted(background_jobs.keys())
+    jobs_to_remove = []
+    
+    for job_num in job_numbers:
+        job_num_val, process, command = background_jobs[job_num]
+        
+        # Check if the process has exited
+        exit_code = process.poll()
+        
+        if exit_code is not None:
+            # Process has exited - determine marker based on current jobs
+            remaining_jobs = [jn for jn in job_numbers if jn not in jobs_to_remove]
+            
+            # Determine marker: + for current, - for previous, space for others
+            if remaining_jobs:
+                most_recent = remaining_jobs[-1]
+                second_most_recent = remaining_jobs[-2] if len(remaining_jobs) > 1 else None
+                
+                if job_num == most_recent:
+                    marker = "+"
+                elif job_num == second_most_recent:
+                    marker = "-"
+                else:
+                    marker = " "
+            else:
+                marker = " "
+            
+            status = "Done"
+            status_padded = status.ljust(24)
+            # Remove trailing & for Done entries
+            command_display = command.rstrip()
+            if command_display.endswith("&"):
+                command_display = command_display[:-1].rstrip()
+            line = f"[{job_num_val}]{marker}  {status_padded}{command_display}"
+            output.append(line + "\n")
+            jobs_to_remove.append(job_num)
+    
+    # Remove completed jobs from the background_jobs dict
+    for job_num in jobs_to_remove:
+        del background_jobs[job_num]
+    
+    return "".join(output)
+
+
 def execute_builtin(parts):
     global background_jobs
     
@@ -170,9 +219,13 @@ def execute_builtin(parts):
         return f"{target}: not found\n"
 
     if cmd == "jobs":
+        # Reap completed jobs first
+        reaped_output = reap_background_jobs()
+        if reaped_output:
+            print(reaped_output, end="")
+        
         output = []
         job_numbers = sorted(background_jobs.keys())
-        jobs_to_remove = []
         
         if not job_numbers:
             return ""
@@ -185,9 +238,6 @@ def execute_builtin(parts):
         for job_num in job_numbers:
             job_num_val, process, command = background_jobs[job_num]
             
-            # Check if the process has exited
-            exit_code = process.poll()
-            
             # Determine marker: + for current, - for previous, space for others
             if job_num == most_recent:
                 marker = "+"
@@ -196,27 +246,10 @@ def execute_builtin(parts):
             else:
                 marker = " "
             
-            if exit_code is not None:
-                # Process has exited
-                status = "Done"
-                status_padded = status.ljust(24)
-                # Remove trailing & for Done entries
-                command_display = command.rstrip()
-                if command_display.endswith("&"):
-                    command_display = command_display[:-1].rstrip()
-                line = f"[{job_num_val}]{marker}  {status_padded}{command_display}"
-                output.append(line + "\n")
-                jobs_to_remove.append(job_num)
-            else:
-                # Process is still running
-                status = "Running"
-                status_padded = status.ljust(24)
-                line = f"[{job_num_val}]{marker}  {status_padded}{command}"
-                output.append(line + "\n")
-        
-        # Remove completed jobs from the background_jobs dict
-        for job_num in jobs_to_remove:
-            del background_jobs[job_num]
+            status = "Running"
+            status_padded = status.ljust(24)
+            line = f"[{job_num_val}]{marker}  {status_padded}{command}"
+            output.append(line + "\n")
         
         return "".join(output)
 
@@ -227,6 +260,11 @@ def main():
     global job_counter, background_jobs
     
     while True:
+        # Reap completed background jobs before showing prompt
+        reaped_output = reap_background_jobs()
+        if reaped_output:
+            print(reaped_output, end="")
+        
         sys.stdout.write("$ ")
         sys.stdout.flush()
 
