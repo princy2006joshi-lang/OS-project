@@ -219,10 +219,8 @@ def execute_builtin(parts):
         return f"{target}: not found\n"
 
     if cmd == "jobs":
-        # Reap completed jobs first
-        reaped_output = reap_background_jobs()
-        if reaped_output:
-            print(reaped_output, end="")
+        # Reap completed jobs first (silently, no output)
+        reap_background_jobs()
         
         output = []
         job_numbers = sorted(background_jobs.keys())
