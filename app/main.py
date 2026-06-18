@@ -94,7 +94,27 @@ def parse_redirection(parts):
     return result, out_file, err_file
 
 
-def find_builtin_output(cmd, parts):
+def run_external(cmd, args, out_file, err_file):
+    stdout_f = open(out_file, "w") if out_file else None
+    stderr_f = open(err_file, "w") if err_file else None
+
+    try:
+        subprocess.run(
+            [cmd] + args,
+            executable=find_executable(cmd),
+            stdout=stdout_f,
+            stderr=stderr_f
+        )
+    finally:
+        if stdout_f:
+            stdout_f.close()
+        if stderr_f:
+            stderr_f.close()
+
+
+def execute_builtin(parts):
+    cmd = parts[0]
+
     if cmd == "echo":
         return " ".join(parts[1:]) + "\n"
 
@@ -133,21 +153,21 @@ def main():
         if cmd == "exit":
             break
 
-        if cmd in BUILTINS:
-            output = find_builtin_output(cmd, parts)
+        if cmd == "cd":
+            if len(parts) < 2:
+                continue
+            directory = parts[1]
+            if directory == "~":
+                directory = os.getenv("HOME")
+            try:
+                os.chdir(directory)
+            except FileNotFoundError:
+                print(f"cd: {directory}: No such file or directory")
 
-            if cmd == "cd":
-                if len(parts) < 2:
-                    output = ""
-                else:
-                    directory = parts[1]
-                    if directory == "~":
-                        directory = os.getenv("HOME")
-                    try:
-                        os.chdir(directory)
-                    except FileNotFoundError:
-                        print(f"cd: {directory}: No such file or directory")
-                        output = ""
+            continue
+
+        if cmd in BUILTINS:
+            output = execute_builtin(parts)
 
             if out_file:
                 with open(out_file, "w") as f:
@@ -156,27 +176,17 @@ def main():
                 if output:
                     print(output, end="")
 
+            continue
+
+        executable = find_executable(cmd)
+
+        if executable:
+            run_external(cmd, parts[1:], out_file, err_file)
         else:
-            executable = find_executable(cmd)
+            print(f"{cmd}: command not found")
 
-            if executable:
-                stdout_f = open(out_file, "w") if out_file else None
-                stderr_f = open(err_file, "w") if err_file else None
-
-                subprocess.run(
-                    [cmd] + parts[1:],
-                    executable=executable,
-                    stdout=stdout_f,
-                    stderr=stderr_f
-                )
-
-                if stdout_f:
-                    stdout_f.close()
-                if stderr_f:
-                    stderr_f.close()
-
-            else:
-                print(f"{cmd}: command not found")
+            if err_file:
+                open(err_file, "w").close()
 
 
 if __name__ == "__main__":
