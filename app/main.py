@@ -150,6 +150,8 @@ def run_external(cmd, args, out_file, err_file, append_out, append_err, backgrou
 
 
 def execute_builtin(parts):
+    global background_jobs
+    
     cmd = parts[0]
 
     if cmd == "echo":
@@ -168,7 +170,17 @@ def execute_builtin(parts):
         return f"{target}: not found\n"
 
     if cmd == "jobs":
-        return ""
+        output = []
+        for job_num in sorted(background_jobs.keys()):
+            job_num_val, pid, command = background_jobs[job_num]
+            # Format: [JOB_NUMBER]+  Running                 COMMAND
+            # Status field is 24 characters total
+            marker = "+"
+            status = "Running"
+            status_padded = status.ljust(24)
+            line = f"[{job_num_val}]{marker}  {status_padded}{command}"
+            output.append(line + "\n")
+        return "".join(output)
 
     return ""
 
