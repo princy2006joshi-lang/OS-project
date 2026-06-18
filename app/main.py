@@ -17,6 +17,7 @@ def find_executable(command):
 
 def tokenize(command):
     tokens = []
+    current = []
     i = 0
     n = len(command)
 
@@ -30,13 +31,23 @@ def tokenize(command):
             start = i
             while i < n and command[i] != "'":
                 i += 1
-            tokens.append(command[start:i])
+            current.append(command[start:i])
             i += 1  # skip closing quote
+
         else:
             start = i
-            while i < n and command[i] != " ":
+            while i < n and command[i] != " " and command[i] != "'":
                 i += 1
-            tokens.append(command[start:i])
+            current.append(command[start:i])
+
+        # finalize token when next is space or end
+        if i >= n or command[i] == " ":
+            if current:
+                tokens.append("".join(current))
+                current = []
+
+    if current:
+        tokens.append("".join(current))
 
     return tokens
 
