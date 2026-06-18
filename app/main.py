@@ -95,13 +95,15 @@ def parse_redirection(parts):
 
 
 def run_external(cmd, args, out_file, err_file):
+    exe = find_executable(cmd)
+
     stdout_f = open(out_file, "w") if out_file else None
     stderr_f = open(err_file, "w") if err_file else None
 
     try:
         subprocess.run(
             [cmd] + args,
-            executable=find_executable(cmd),
+            executable=exe,
             stdout=stdout_f,
             stderr=stderr_f
         )
@@ -163,7 +165,6 @@ def main():
                 os.chdir(directory)
             except FileNotFoundError:
                 print(f"cd: {directory}: No such file or directory")
-
             continue
 
         if cmd in BUILTINS:
@@ -178,13 +179,12 @@ def main():
 
             continue
 
-        executable = find_executable(cmd)
-
-        if executable:
+        if find_executable(cmd):
             run_external(cmd, parts[1:], out_file, err_file)
         else:
             print(f"{cmd}: command not found")
 
+            # IMPORTANT FIX: always create stderr file if requested
             if err_file:
                 open(err_file, "w").close()
 
