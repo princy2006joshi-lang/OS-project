@@ -1,5 +1,6 @@
 import os
 import sys
+import subprocess
 
 BUILTINS = {"echo", "exit", "type"}
 
@@ -18,15 +19,22 @@ def main():
         sys.stdout.flush()
 
         command = input()
+        parts = command.split()
 
-        if command == "exit":
+        if not parts:
+            continue
+
+        if parts[0] == "exit":
             break
 
-        elif command.startswith("echo "):
-            print(command[5:])
+        elif parts[0] == "echo":
+            print(" ".join(parts[1:]))
 
-        elif command.startswith("type "):
-            cmd = command[5:]
+        elif parts[0] == "type":
+            if len(parts) < 2:
+                continue
+
+            cmd = parts[1]
 
             if cmd in BUILTINS:
                 print(f"{cmd} is a shell builtin")
@@ -39,7 +47,12 @@ def main():
                     print(f"{cmd}: not found")
 
         else:
-            print(f"{command}: command not found")
+            executable = find_executable(parts[0])
+
+            if executable:
+                subprocess.run([executable] + parts[1:])
+            else:
+                print(f"{parts[0]}: command not found")
 
 if __name__ == "__main__":
     main()
