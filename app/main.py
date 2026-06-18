@@ -15,6 +15,32 @@ def find_executable(command):
     return None
 
 
+def tokenize(command):
+    tokens = []
+    i = 0
+    n = len(command)
+
+    while i < n:
+        if command[i] == " ":
+            i += 1
+            continue
+
+        if command[i] == "'":
+            i += 1
+            start = i
+            while i < n and command[i] != "'":
+                i += 1
+            tokens.append(command[start:i])
+            i += 1  # skip closing quote
+        else:
+            start = i
+            while i < n and command[i] != " ":
+                i += 1
+            tokens.append(command[start:i])
+
+    return tokens
+
+
 def main():
     while True:
         sys.stdout.write("$ ")
@@ -25,7 +51,7 @@ def main():
         except EOFError:
             break
 
-        parts = command.split()
+        parts = tokenize(command)
 
         if not parts:
             continue
@@ -47,7 +73,6 @@ def main():
 
             directory = parts[1]
 
-            # Handle ~ expansion
             if directory == "~":
                 directory = os.getenv("HOME")
 
@@ -76,10 +101,7 @@ def main():
             executable = find_executable(cmd)
 
             if executable:
-                subprocess.run(
-                    [cmd] + parts[1:],
-                    executable=executable
-                )
+                subprocess.run([cmd] + parts[1:], executable=executable)
             else:
                 print(f"{cmd}: command not found")
 
