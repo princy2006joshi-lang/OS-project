@@ -172,6 +172,7 @@ def execute_builtin(parts):
     if cmd == "jobs":
         output = []
         job_numbers = sorted(background_jobs.keys())
+        jobs_to_remove = []
         
         if not job_numbers:
             return ""
@@ -182,7 +183,10 @@ def execute_builtin(parts):
         second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
         
         for job_num in job_numbers:
-            job_num_val, pid, command = background_jobs[job_num]
+            job_num_val, process, command = background_jobs[job_num]
+            
+            # Check if the process has exited
+            exit_code = process.poll()
             
             # Determine marker: + for current, - for previous, space for others
             if job_num == most_recent:
@@ -192,10 +196,27 @@ def execute_builtin(parts):
             else:
                 marker = " "
             
-            status = "Running"
-            status_padded = status.ljust(24)
-            line = f"[{job_num_val}]{marker}  {status_padded}{command}"
-            output.append(line + "\n")
+            if exit_code is not None:
+                # Process has exited
+                status = "Done"
+                status_padded = status.ljust(24)
+                # Remove trailing & for Done entries
+                command_display = command.rstrip()
+                if command_display.endswith("&"):
+                    command_display = command_display[:-1].rstrip()
+                line = f"[{job_num_val}]{marker}  {status_padded}{command_display}"
+                output.append(line + "\n")
+                jobs_to_remove.append(job_num)
+            else:
+                # Process is still running
+                status = "Running"
+                status_padded = status.ljust(24)
+                line = f"[{job_num_val}]{marker}  {status_padded}{command}"
+                output.append(line + "\n")
+        
+        # Remove completed jobs from the background_jobs dict
+        for job_num in jobs_to_remove:
+            del background_jobs[job_num]
         
         return "".join(output)
 
@@ -266,7 +287,7 @@ def main():
             if background:
                 job_counter += 1
                 process = run_external(cmd, parts[1:], out_file, err_file, append_out, append_err, background=True)
-                background_jobs[job_counter] = (job_counter, process.pid, line)
+                background_jobs[job_counter] = (job_counter, process, line)
                 print(f"[{job_counter}] {process.pid}")
             else:
                 run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
