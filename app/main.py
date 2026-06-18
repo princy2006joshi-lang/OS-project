@@ -4,6 +4,7 @@ import subprocess
 
 BUILTINS = {"echo", "exit", "type"}
 
+
 def find_executable(command):
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         path = os.path.join(directory, command)
@@ -13,12 +14,17 @@ def find_executable(command):
 
     return None
 
+
 def main():
     while True:
         sys.stdout.write("$ ")
         sys.stdout.flush()
 
-        command = input()
+        try:
+            command = input()
+        except EOFError:
+            break
+
         parts = command.split()
 
         if not parts:
@@ -50,9 +56,13 @@ def main():
             executable = find_executable(parts[0])
 
             if executable:
-                subprocess.run([executable] + parts[1:])
+                subprocess.run(
+                    [parts[0]] + parts[1:],
+                    executable=executable
+                )
             else:
                 print(f"{parts[0]}: command not found")
+
 
 if __name__ == "__main__":
     main()
