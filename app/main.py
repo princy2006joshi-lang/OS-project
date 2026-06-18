@@ -78,36 +78,43 @@ def parse_redirection(parts):
     result = []
     out_file = None
     err_file = None
-    append = False
+    append_out = False
+    append_err = False
 
     i = 0
     while i < len(parts):
         if parts[i] in (">", "1>"):
             out_file = parts[i + 1]
-            append = False
+            append_out = False
             i += 2
 
         elif parts[i] in (">>", "1>>"):
             out_file = parts[i + 1]
-            append = True
+            append_out = True
             i += 2
 
         elif parts[i] == "2>":
             err_file = parts[i + 1]
+            append_err = False
+            i += 2
+
+        elif parts[i] == "2>>":
+            err_file = parts[i + 1]
+            append_err = True
             i += 2
 
         else:
             result.append(parts[i])
             i += 1
 
-    return result, out_file, err_file, append
+    return result, out_file, err_file, append_out, append_err
 
 
-def run_external(cmd, args, out_file, err_file, append):
+def run_external(cmd, args, out_file, err_file, append_out, append_err):
     exe = find_executable(cmd)
 
-    stdout_f = open(out_file, "a" if append else "w") if out_file else None
-    stderr_f = open(err_file, "w") if err_file else None
+    stdout_f = open(out_file, "a" if append_out else "w") if out_file else None
+    stderr_f = open(err_file, "a" if append_err else "w") if err_file else None
 
     try:
         subprocess.run(
@@ -158,14 +165,14 @@ def main():
         if not parts:
             continue
 
-        parts, out_file, err_file, append = parse_redirection(parts)
+        parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
         cmd = parts[0]
 
-        # 🔥 CRITICAL FIX: ALWAYS CREATE FILES FIRST
+        # ALWAYS CREATE FILES (critical for tester expectations)
         if out_file:
-            open(out_file, "a" if append else "w").close()
+            open(out_file, "a" if append_out else "w").close()
         if err_file:
-            open(err_file, "w").close()
+            open(err_file, "a" if append_err else "w").close()
 
         if cmd == "exit":
             break
@@ -186,7 +193,7 @@ def main():
             output = execute_builtin(parts)
 
             if out_file:
-                with open(out_file, "a" if append else "w") as f:
+                with open(out_file, "a" if append_out else "w") as f:
                     f.write(output)
             else:
                 if output:
@@ -195,7 +202,7 @@ def main():
             continue
 
         if find_executable(cmd):
-            run_external(cmd, parts[1:], out_file, err_file, append)
+            run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
         else:
             print(f"{cmd}: command not found")
 
