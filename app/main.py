@@ -1,6 +1,16 @@
+import os
 import sys
 
 BUILTINS = {"echo", "exit", "type"}
+
+def find_executable(command):
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        path = os.path.join(directory, command)
+
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+
+    return None
 
 def main():
     while True:
@@ -21,7 +31,12 @@ def main():
             if cmd in BUILTINS:
                 print(f"{cmd} is a shell builtin")
             else:
-                print(f"{cmd}: not found")
+                executable = find_executable(cmd)
+
+                if executable:
+                    print(f"{cmd} is {executable}")
+                else:
+                    print(f"{cmd}: not found")
 
         else:
             print(f"{command}: command not found")
