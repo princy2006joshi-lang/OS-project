@@ -78,26 +78,37 @@ def parse_redirection(parts):
     result = []
     out_file = None
     err_file = None
+    append = False
 
     i = 0
     while i < len(parts):
         if parts[i] in (">", "1>"):
             out_file = parts[i + 1]
+            append = False
             i += 2
+
+        elif parts[i] in (">>", "1>>"):
+            out_file = parts[i + 1]
+            append = True
+            i += 2
+
         elif parts[i] == "2>":
             err_file = parts[i + 1]
             i += 2
+
         else:
             result.append(parts[i])
             i += 1
 
-    return result, out_file, err_file
+    return result, out_file, err_file, append
 
 
-def run_external(cmd, args, out_file, err_file):
+def run_external(cmd, args, out_file, err_file, append):
     exe = find_executable(cmd)
 
-    stdout_f = open(out_file, "w") if out_file else None
+    stdout_mode = "a" if append else "w"
+
+    stdout_f = open(out_file, stdout_mode) if out_file else None
     stderr_f = open(err_file, "w") if err_file else None
 
     try:
@@ -149,14 +160,8 @@ def main():
         if not parts:
             continue
 
-        parts, out_file, err_file = parse_redirection(parts)
+        parts, out_file, err_file, append = parse_redirection(parts)
         cmd = parts[0]
-
-        # 🔥 CRITICAL FIX: ALWAYS CREATE FILES FIRST
-        if out_file:
-            open(out_file, "w").close()
-        if err_file:
-            open(err_file, "w").close()
 
         if cmd == "exit":
             break
@@ -177,7 +182,8 @@ def main():
             output = execute_builtin(parts)
 
             if out_file:
-                with open(out_file, "w") as f:
+                mode = "a" if append else "w"
+                with open(out_file, mode) as f:
                     f.write(output)
             else:
                 if output:
@@ -186,7 +192,7 @@ def main():
             continue
 
         if find_executable(cmd):
-            run_external(cmd, parts[1:], out_file, err_file)
+            run_external(cmd, parts[1:], out_file, err_file, append)
         else:
             print(f"{cmd}: command not found")
 
