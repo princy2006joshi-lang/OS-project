@@ -35,7 +35,7 @@ def tokenize(command):
             current.append(command[start:i])
             i += 1
 
-        # double quotes with escapes
+        # double quotes (with escapes)
         elif command[i] == '"':
             i += 1
             buf = []
@@ -81,70 +81,29 @@ def tokenize(command):
 
 def parse_redirection(parts):
     """
-    Returns:
-    (command_parts, output_file_or_None)
+    Supports:
+    >, 1>, 2>
     """
-    if ">" in parts:
-        idx = parts.index(">")
-        return parts[:idx], parts[idx + 1]
+    stdout_file = None
+    stderr_file = None
 
-    if "1>" in parts:
-        idx = parts.index("1>")
-        return parts[:idx], parts[idx + 1]
+    i = 0
+    result = []
 
-    return parts, None
+    while i < len(parts):
+        if parts[i] in (">", "1>"):
+            stdout_file = parts[i + 1]
+            i += 2
 
+        elif parts[i] == "2>":
+            stderr_file = parts[i + 1]
+            i += 2
 
-def execute_command(parts):
-    cmd = parts[0]
-
-    if cmd == "exit":
-        sys.exit(0)
-
-    elif cmd == "echo":
-        return " ".join(parts[1:]) + "\n"
-
-    elif cmd == "pwd":
-        return os.getcwd() + "\n"
-
-    elif cmd == "cd":
-        if len(parts) < 2:
-            return ""
-
-        directory = parts[1]
-
-        if directory == "~":
-            directory = os.getenv("HOME")
-
-        try:
-            os.chdir(directory)
-        except FileNotFoundError:
-            print(f"cd: {directory}: No such file or directory")
-        return ""
-
-    elif cmd == "type":
-        if len(parts) < 2:
-            return ""
-
-        target = parts[1]
-
-        if target in BUILTINS:
-            return f"{target} is a shell builtin\n"
         else:
-            executable = find_executable(target)
-            if executable:
-                return f"{target} is {executable}\n"
-            else:
-                return f"{target}: not found\n"
+            result.append(parts[i])
+            i += 1
 
-    else:
-        executable = find_executable(cmd)
-        if executable:
-            subprocess.run([cmd] + parts[1:], executable=executable)
-        else:
-            print(f"{cmd}: command not found")
-
-        return ""
+    return result, stdout_file, stderr_file
 
 
 def main():
@@ -161,30 +120,85 @@ def main():
         if not parts:
             continue
 
-        parts, out_file = parse_redirection(parts)
+        parts, out_file, err_file = parse_redirection(parts)
 
         if not parts:
             continue
 
         cmd = parts[0]
 
-        if cmd not in BUILTINS and find_executable(cmd):
-            # external command
+        # ---------------- BUILTINS ----------------
+        if cmd in BUILTINS or cmd == "type":
+
+            stdout_data = ""
+
+            if cmd == "exit":
+                sys.exit(0)
+
+            elif cmd == "echo":
+                stdout_data = " ".join(parts[1:]) + "\n"
+
+            elif cmd == "pwd":
+                stdout_data = os.getcwd() + "\n"
+
+            elif cmd == "cd":
+                if len(parts) < 2:
+                    stdout_data = ""
+                else:
+                    directory = parts[1]
+                    if directory == "~":
+                        directory = os.getenv("HOME")
+                    try:
+                        os.chdir(directory)
+                    except FileNotFoundError:
+                        print(f"cd: {directory}: No such file or directory")
+                    stdout_data = ""
+
+            elif cmd == "type":
+                target = parts[1] if len(parts) > 1 else ""
+                if target in BUILTINS:
+                    stdout_data = f"{target} is a shell builtin\n"
+                else:
+                    executable = find_executable(target)
+                    if executable:
+                        stdout_data = f"{target} is {executable}\n"
+                    else:
+                        stdout_data = f"{target}: not found\n"
+
+            # write stdout if needed
             if out_file:
                 with open(out_file, "w") as f:
-                    subprocess.run([cmd] + parts[1:], executable=cmd, stdout=f)
+                    f.write(stdout_data)
             else:
-                subprocess.run([cmd] + parts[1:], executable=cmd)
+                if stdout_data:
+                    print(stdout_data, end="")
 
+        # ---------------- EXTERNAL COMMANDS ----------------
         else:
-            output = execute_command(parts)
+            executable = find_executable(cmd)
 
-            if out_file:
-                with open(out_file, "w") as f:
-                    f.write(output)
+            if executable:
+                stdout_target = subprocess.PIPE if out_file else None
+                stderr_target = subprocess.PIPE if err_file else None
+
+                result = subprocess.run(
+                    [cmd] + parts[1:],
+                    executable=executable,
+                    stdout=stdout_target,
+                    stderr=stderr_target,
+                    text=True
+                )
+
+                if out_file:
+                    with open(out_file, "w") as f:
+                        f.write(result.stdout or "")
+
+                if err_file:
+                    with open(err_file, "w") as f:
+                        f.write(result.stderr or "")
+
             else:
-                if output:
-                    print(output, end="")
+                print(f"{cmd}: command not found")
 
 
 if __name__ == "__main__":
