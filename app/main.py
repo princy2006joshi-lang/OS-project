@@ -106,9 +106,7 @@ def parse_redirection(parts):
 def run_external(cmd, args, out_file, err_file, append):
     exe = find_executable(cmd)
 
-    stdout_mode = "a" if append else "w"
-
-    stdout_f = open(out_file, stdout_mode) if out_file else None
+    stdout_f = open(out_file, "a" if append else "w") if out_file else None
     stderr_f = open(err_file, "w") if err_file else None
 
     try:
@@ -163,6 +161,12 @@ def main():
         parts, out_file, err_file, append = parse_redirection(parts)
         cmd = parts[0]
 
+        # 🔥 CRITICAL FIX: ALWAYS CREATE FILES FIRST
+        if out_file:
+            open(out_file, "a" if append else "w").close()
+        if err_file:
+            open(err_file, "w").close()
+
         if cmd == "exit":
             break
 
@@ -182,8 +186,7 @@ def main():
             output = execute_builtin(parts)
 
             if out_file:
-                mode = "a" if append else "w"
-                with open(out_file, mode) as f:
+                with open(out_file, "a" if append else "w") as f:
                     f.write(output)
             else:
                 if output:
