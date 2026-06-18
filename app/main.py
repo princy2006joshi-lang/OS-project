@@ -26,7 +26,7 @@ def tokenize(command):
             i += 1
             continue
 
-        # SINGLE QUOTES (literal block)
+        # SINGLE QUOTES: everything literal (INCLUDING backslashes)
         if command[i] == "'":
             i += 1
             start = i
@@ -35,7 +35,7 @@ def tokenize(command):
             current.append(command[start:i])
             i += 1
 
-        # DOUBLE QUOTES (no escape handling yet except literal)
+        # DOUBLE QUOTES: literal for now (no escape rules in this stage)
         elif command[i] == '"':
             i += 1
             start = i
@@ -44,7 +44,7 @@ def tokenize(command):
             current.append(command[start:i])
             i += 1
 
-        # BACKSLASH ESCAPING (OUTSIDE QUOTES)
+        # BACKSLASH OUTSIDE QUOTES
         elif command[i] == "\\":
             i += 1
             if i < n:
@@ -58,7 +58,7 @@ def tokenize(command):
                 i += 1
             current.append(command[start:i])
 
-        # finalize token
+        # finalize token when boundary reached
         if i >= n or command[i] == " ":
             if current:
                 tokens.append("".join(current))
