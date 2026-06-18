@@ -26,7 +26,9 @@ def tokenize(command):
             i += 1
             continue
 
-        # SINGLE QUOTES: everything literal (INCLUDING backslashes)
+        # -------------------------
+        # SINGLE QUOTES (literal)
+        # -------------------------
         if command[i] == "'":
             i += 1
             start = i
@@ -35,30 +37,49 @@ def tokenize(command):
             current.append(command[start:i])
             i += 1
 
-        # DOUBLE QUOTES: literal for now (no escape rules in this stage)
+        # -------------------------
+        # DOUBLE QUOTES (escape rules here)
+        # -------------------------
         elif command[i] == '"':
             i += 1
-            start = i
-            while i < n and command[i] != '"':
-                i += 1
-            current.append(command[start:i])
-            i += 1
+            buf = []
 
+            while i < n and command[i] != '"':
+                if command[i] == "\\":
+                    i += 1
+                    if i < n:
+                        ch = command[i]
+                        if ch in ['"', "\\"]:
+                            buf.append(ch)
+                        else:
+                            buf.append("\\" + ch)
+                        i += 1
+                else:
+                    buf.append(command[i])
+                    i += 1
+
+            current.append("".join(buf))
+            i += 1  # skip closing quote
+
+        # -------------------------
         # BACKSLASH OUTSIDE QUOTES
+        # -------------------------
         elif command[i] == "\\":
             i += 1
             if i < n:
                 current.append(command[i])
                 i += 1
 
+        # -------------------------
         # NORMAL TEXT
+        # -------------------------
         else:
             start = i
             while i < n and command[i] not in " '\"\\":
                 i += 1
             current.append(command[start:i])
 
-        # finalize token when boundary reached
+        # finalize token
         if i >= n or command[i] == " ":
             if current:
                 tokens.append("".join(current))
