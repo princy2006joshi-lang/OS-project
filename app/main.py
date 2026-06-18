@@ -26,21 +26,32 @@ def tokenize(command):
             i += 1
             continue
 
+        # SINGLE QUOTES
         if command[i] == "'":
             i += 1
             start = i
             while i < n and command[i] != "'":
                 i += 1
             current.append(command[start:i])
-            i += 1  # skip closing quote
+            i += 1  # skip closing '
 
+        # DOUBLE QUOTES
+        elif command[i] == '"':
+            i += 1
+            start = i
+            while i < n and command[i] != '"':
+                i += 1
+            current.append(command[start:i])
+            i += 1  # skip closing "
+
+        # UNQUOTED
         else:
             start = i
-            while i < n and command[i] != " " and command[i] != "'":
+            while i < n and command[i] not in " '\"":
                 i += 1
             current.append(command[start:i])
 
-        # finalize token when next is space or end
+        # finalize token when boundary reached
         if i >= n or command[i] == " ":
             if current:
                 tokens.append("".join(current))
