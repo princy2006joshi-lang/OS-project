@@ -171,15 +171,32 @@ def execute_builtin(parts):
 
     if cmd == "jobs":
         output = []
-        for job_num in sorted(background_jobs.keys()):
+        job_numbers = sorted(background_jobs.keys())
+        
+        if not job_numbers:
+            return ""
+        
+        # Most recent job has the highest job number
+        most_recent = job_numbers[-1]
+        # Second most recent job (if it exists)
+        second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
+        
+        for job_num in job_numbers:
             job_num_val, pid, command = background_jobs[job_num]
-            # Format: [JOB_NUMBER]+  Running                 COMMAND
-            # Status field is 24 characters total
-            marker = "+"
+            
+            # Determine marker: + for current, - for previous, space for others
+            if job_num == most_recent:
+                marker = "+"
+            elif job_num == second_most_recent:
+                marker = "-"
+            else:
+                marker = " "
+            
             status = "Running"
             status_padded = status.ljust(24)
             line = f"[{job_num_val}]{marker}  {status_padded}{command}"
             output.append(line + "\n")
+        
         return "".join(output)
 
     return ""
