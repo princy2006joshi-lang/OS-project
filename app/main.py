@@ -248,8 +248,6 @@ def execute_builtin(parts):
 
 
 def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
-    """Executes a single component of a pipeline inside a forked child process."""
-    # Redirect standard streams to the pipeline ends
     if stdin_fd is not None:
         os.dup2(stdin_fd, 0)
         os.close(stdin_fd)
@@ -257,7 +255,6 @@ def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
         os.dup2(stdout_fd, 1)
         os.close(stdout_fd)
 
-    # Clean up file structures and process redirections
     parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
     if not parts:
         sys.exit(0)
@@ -273,7 +270,6 @@ def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
         os.dup2(fd, 2)
         os.close(fd)
 
-    # 1. Handle Builtins inside the child process
     if cmd in BUILTINS:
         output = execute_builtin(parts)
         if output:
@@ -281,7 +277,6 @@ def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
             sys.stdout.flush()
         sys.exit(0)
 
-    # 2. Handle External commands inside the child process
     exe = find_executable(cmd)
     if exe:
         try:
@@ -293,30 +288,45 @@ def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
         sys.exit(127)
 
 
-def run_pipeline(left_parts, right_parts):
-    """Executes a dual pipeline connecting commands (builtins or external)."""
-    # Create an OS pipe
-    pipe_r, pipe_w = os.pipe()
+def run_multi_pipeline(commands_list):
+    """Executes an N-stage pipeline using an arbitrary number of interconnected pipes."""
+    num_commands = len(commands_list)
+    pids = []
+    
+    # Store references to all file descriptors we open to close them in the parent
+    pipes = []
+    
+    # Create num_commands - 1 pipes
+    for _ in range(num_commands - 1):
+        pipes.append(os.pipe())
 
-    # Fork Left process
-    pid1 = os.fork()
-    if pid1 == 0:
-        os.close(pipe_r)  # Left command does not read from the pipe
-        run_pipeline_command_in_child(left_parts, stdin_fd=None, stdout_fd=pipe_w)
+    for i in range(num_commands):
+        pid = os.fork()
+        if pid == 0:
+            # Determine appropriate input stream for this step
+            stdin_fd = pipes[i - 1][0] if i > 0 else None
+            # Determine appropriate output stream for this step
+            stdout_fd = pipes[i][1] if i < num_commands - 1 else None
 
-    # Fork Right process
-    pid2 = os.fork()
-    if pid2 == 0:
-        os.close(pipe_w)  # Right command does not write to the pipe
-        run_pipeline_command_in_child(right_parts, stdin_fd=pipe_r, stdout_fd=None)
+            # Close all pipeline pipe endpoints inside the child to prevent hangs
+            for pr, pw in pipes:
+                if pr != stdin_fd:
+                    os.close(pr)
+                if pw != stdout_fd:
+                    os.close(pw)
 
-    # Close parent ends of the pipe
-    os.close(pipe_r)
-    os.close(pipe_w)
+            run_pipeline_command_in_child(commands_list[i], stdin_fd, stdout_fd)
 
-    # Wait for both child processes to exit
-    os.waitpid(pid1, 0)
-    os.waitpid(pid2, 0)
+        pids.append(pid)
+
+    # Parent must close all its pipe copies so EOF streams bubble correctly
+    for pr, pw in pipes:
+        os.close(pr)
+        os.close(pw)
+
+    # Wait cleanly for all children to complete
+    for pid in pids:
+        os.waitpid(pid, 0)
 
 
 def main():
@@ -347,14 +357,22 @@ def main():
             if not parts:
                 continue
 
-        # Pipeline detection logic
+        # Multi-stage pipeline detection logic
         if "|" in parts:
-            pipe_index = parts.index("|")
-            left_command_parts = parts[:pipe_index]
-            right_command_parts = parts[pipe_index + 1:]
-            
-            if left_command_parts and right_command_parts:
-                run_pipeline(left_command_parts, right_command_parts)
+            commands_list = []
+            current_command = []
+            for token in parts:
+                if token == "|":
+                    if current_command:
+                        commands_list.append(current_command)
+                        current_command = []
+                else:
+                    current_command.append(token)
+            if current_command:
+                commands_list.append(current_command)
+
+            if commands_list:
+                run_multi_pipeline(commands_list)
             continue
 
         parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
