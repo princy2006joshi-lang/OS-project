@@ -2,11 +2,11 @@ import os
 import sys
 import subprocess
 
-BUILTINS = {"echo", "exit", "type", "pwd", "cd", "jobs"} 
+BUILTINS = {"echo", "exit", "type", "pwd", "cd", "jobs"}
 
 # Background job tracking
 job_counter = 0
-background_jobs = {} 
+background_jobs = {}
 
 
 def find_executable(command):
@@ -114,7 +114,9 @@ def parse_redirection(parts):
     return result, out_file, err_file, append_out, append_err
 
 
-def run_external(cmd, args, out_file, err_file, append_out, append_err, background=False):
+def run_external(
+    cmd, args, out_file, err_file, append_out, append_err, background=False
+):
     exe = find_executable(cmd)
 
     stdout_f = open(out_file, "a" if append_out else "w") if out_file else None
@@ -123,18 +125,12 @@ def run_external(cmd, args, out_file, err_file, append_out, append_err, backgrou
     try:
         if background:
             process = subprocess.Popen(
-                [cmd] + args,
-                executable=exe,
-                stdout=stdout_f,
-                stderr=stderr_f
+                [cmd] + args, executable=exe, stdout=stdout_f, stderr=stderr_f
             )
             return process
         else:
             subprocess.run(
-                [cmd] + args,
-                executable=exe,
-                stdout=stdout_f,
-                stderr=stderr_f
+                [cmd] + args, executable=exe, stdout=stdout_f, stderr=stderr_f
             )
             if stdout_f:
                 stdout_f.close()
@@ -148,49 +144,50 @@ def run_external(cmd, args, out_file, err_file, append_out, append_err, backgrou
             stderr_f.close()
         raise
 
-def reap_background_jobs():
-    """Check for completed background jobs and return their formatted Done lines."""
+
+def check_and_reap_jobs():
+    """Checks all background jobs. Reaps exited ones and returns their formatted Done lines."""
     global background_jobs
-    
     output = []
     job_numbers = sorted(background_jobs.keys())
     jobs_to_remove = []
-    
-    # Calculate markers based on the snapshot BEFORE we remove completed jobs
+
+    if not job_numbers:
+        return ""
+
+    most_recent = job_numbers[-1]
+    second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
+
     for job_num in job_numbers:
         job_num_val, process, command = background_jobs[job_num]
-        
-        # Check if the process has exited
         exit_code = process.poll()
-        
+
         if exit_code is not None:
-            # Determine markers relative to the initial snapshot
-            if job_num == job_numbers[-1]:
+            if job_num == most_recent:
                 marker = "+"
-            elif len(job_numbers) > 1 and job_num == job_numbers[-2]:
+            elif job_num == second_most_recent:
                 marker = "-"
             else:
                 marker = " "
-            
+
             status_padded = "Done".ljust(24)
-            # Clean up trailing '&' for Done message
             command_display = command.rstrip()
             if command_display.endswith("&"):
                 command_display = command_display[:-1].rstrip()
-                
+
             line = f"[{job_num_val}]{marker}  {status_padded}{command_display}"
             output.append(line + "\n")
             jobs_to_remove.append(job_num)
-    
-    # Remove completed jobs from the dictionary
+
     for job_num in jobs_to_remove:
         del background_jobs[job_num]
-    
+
     return "".join(output)
 
 
 def execute_builtin(parts):
     global background_jobs
+
     cmd = parts[0]
 
     if cmd == "echo":
@@ -209,45 +206,57 @@ def execute_builtin(parts):
         return f"{target}: not found\n"
 
     if cmd == "jobs":
-        # 1. First, reap completed jobs and capture their 'Done' outputs
-        done_output = reap_background_jobs()
-        
-        # 2. Now collect running jobs from what's left
-        running_output = []
+        output = []
         job_numbers = sorted(background_jobs.keys())
-        
-        if job_numbers:
-            most_recent = job_numbers[-1]
-            second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
-            
-            for job_num in job_numbers:
-                job_num_val, process, command = background_jobs[job_num]
-                
-                if job_num == most_recent:
-                    marker = "+"
-                elif job_num == second_most_recent:
-                    marker = "-"
-                else:
-                    marker = " "
-                
+        jobs_to_remove = []
+
+        if not job_numbers:
+            return ""
+
+        most_recent = job_numbers[-1]
+        second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
+
+        for job_num in job_numbers:
+            job_num_val, process, command = background_jobs[job_num]
+            exit_code = process.poll()
+
+            if job_num == most_recent:
+                marker = "+"
+            elif job_num == second_most_recent:
+                marker = "-"
+            else:
+                marker = " "
+
+            if exit_code is not None:
+                status_padded = "Done".ljust(24)
+                command_display = command.rstrip()
+                if command_display.endswith("&"):
+                    command_display = command_display[:-1].rstrip()
+                line = f"[{job_num_val}]{marker}  {status_padded}{command_display}"
+                output.append(line + "\n")
+                jobs_to_remove.append(job_num)
+            else:
                 status_padded = "Running".ljust(24)
                 line = f"[{job_num_val}]{marker}  {status_padded}{command}"
-                running_output.append(line + "\n")
-        
-        # Combine both outputs: Done lines come first, followed immediately by Running lines
-        return done_output + "".join(running_output)
+                output.append(line + "\n")
+
+        for job_num in jobs_to_remove:
+            del background_jobs[job_num]
+
+        return "".join(output)
 
     return ""
+
+
 def main():
     global job_counter, background_jobs
-    
+
     while True:
-        # 1. Reap completed background jobs before showing the next prompt
-        reaped_output = reap_background_jobs()
+        # Check and display completed jobs BEFORE showing the prompt
+        reaped_output = check_and_reap_jobs()
         if reaped_output:
-            sys.stdout.write(reaped_output)
-            sys.stdout.flush()
-        
+            print(reaped_output, end="")
+
         sys.stdout.write("$ ")
         sys.stdout.flush()
 
@@ -260,9 +269,9 @@ def main():
         if not parts:
             continue
 
-        # Check for background jobs '&'
+        # Check for & token (background job)
         background = False
-        if parts[-1] == "&":
+        if parts and parts[-1] == "&":
             background = True
             parts = parts[:-1]
             if not parts:
@@ -271,10 +280,9 @@ def main():
         parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
         if not parts:
             continue
-            
         cmd = parts[0]
 
-        # Ensure files are created for redirections
+        # ALWAYS CREATE FILES (critical for tester expectations)
         if out_file:
             open(out_file, "a" if append_out else "w").close()
         if err_file:
@@ -288,41 +296,41 @@ def main():
                 continue
             directory = parts[1]
             if directory == "~":
-                directory = os.getenv("HOME", "")
+                directory = os.getenv("HOME")
             try:
                 os.chdir(directory)
             except FileNotFoundError:
                 print(f"cd: {directory}: No such file or directory")
             continue
 
-        # Check for builtins
         if cmd in BUILTINS:
-            # If jobs command is run, we also want to reap right before executing it 
-            if cmd == "jobs":
-                reaped_inline = reap_background_jobs()
-                if reaped_inline:
-                    sys.stdout.write(reaped_inline)
-            
-            result = execute_builtin(parts)
-            if result:
-                sys.stdout.write(result)
-                sys.stdout.flush()
+            output = execute_builtin(parts)
+
+            if out_file:
+                with open(out_file, "a" if append_out else "w") as f:
+                    f.write(output)
+            else:
+                if output:
+                    print(output, end="")
+
             continue
 
-        # External Command Execution
         if find_executable(cmd):
-            try:
-                # Reconstruct full clean text command format for tracking strings
-                full_cmd_str = " ".join(parts) + (" &" if background else "")
-                
-                proc = run_external(cmd, parts[1:], out_file, err_file, append_out, append_err, background)
-                
-                if background and proc:
-                    job_counter += 1
-                    background_jobs[job_counter] = (job_counter, proc, full_cmd_str)
-                    print(f"[{job_counter}] {proc.pid}")
-            except Exception as e:
-                print(f"{cmd}: {str(e)}")
+            if background:
+                job_counter += 1
+                process = run_external(
+                    cmd,
+                    parts[1:],
+                    out_file,
+                    err_file,
+                    append_out,
+                    append_err,
+                    background=True,
+                )
+                background_jobs[job_counter] = (job_counter, process, line)
+                print(f"[{job_counter}] {process.pid}")
+            else:
+                run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
         else:
             print(f"{cmd}: command not found")
 
