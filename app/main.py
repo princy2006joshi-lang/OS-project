@@ -5,7 +5,6 @@ import subprocess
 BUILTINS = {"echo", "exit", "type", "pwd", "cd", "jobs"}
 
 # Background job tracking
-job_counter = 0
 background_jobs = {}
 
 
@@ -249,7 +248,7 @@ def execute_builtin(parts):
 
 
 def main():
-    global job_counter, background_jobs
+    global background_jobs
 
     while True:
         # Check and display completed jobs BEFORE showing the prompt
@@ -317,7 +316,11 @@ def main():
 
         if find_executable(cmd):
             if background:
-                job_counter += 1
+                # Find the smallest positive integer index not currently active
+                assigned_id = 1
+                while assigned_id in background_jobs:
+                    assigned_id += 1
+
                 process = run_external(
                     cmd,
                     parts[1:],
@@ -327,8 +330,8 @@ def main():
                     append_err,
                     background=True,
                 )
-                background_jobs[job_counter] = (job_counter, process, line)
-                print(f"[{job_counter}] {process.pid}")
+                background_jobs[assigned_id] = (assigned_id, process, line)
+                print(f"[{assigned_id}] {process.pid}")
             else:
                 run_external(cmd, parts[1:], out_file, err_file, append_out, append_err)
         else:
