@@ -148,7 +148,6 @@ def run_external(cmd, args, out_file, err_file, append_out, append_err, backgrou
             stderr_f.close()
         raise
 
-
 def reap_background_jobs():
     """Check for completed background jobs and return their formatted Done lines."""
     global background_jobs
@@ -157,6 +156,7 @@ def reap_background_jobs():
     job_numbers = sorted(background_jobs.keys())
     jobs_to_remove = []
     
+    # Calculate markers based on the snapshot BEFORE we remove completed jobs
     for job_num in job_numbers:
         job_num_val, process, command = background_jobs[job_num]
         
@@ -164,7 +164,7 @@ def reap_background_jobs():
         exit_code = process.poll()
         
         if exit_code is not None:
-            # Determine markers based on current snapshot before removing this job
+            # Determine markers relative to the initial snapshot
             if job_num == job_numbers[-1]:
                 marker = "+"
             elif len(job_numbers) > 1 and job_num == job_numbers[-2]:
@@ -209,35 +209,35 @@ def execute_builtin(parts):
         return f"{target}: not found\n"
 
     if cmd == "jobs":
-        # Note: jobs builtin prints running jobs. Completed ones are handled by the reap mechanism.
-        output = []
+        # 1. First, reap completed jobs and capture their 'Done' outputs
+        done_output = reap_background_jobs()
+        
+        # 2. Now collect running jobs from what's left
+        running_output = []
         job_numbers = sorted(background_jobs.keys())
         
-        if not job_numbers:
-            return ""
-        
-        most_recent = job_numbers[-1]
-        second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
-        
-        for job_num in job_numbers:
-            job_num_val, process, command = background_jobs[job_num]
+        if job_numbers:
+            most_recent = job_numbers[-1]
+            second_most_recent = job_numbers[-2] if len(job_numbers) > 1 else None
             
-            if job_num == most_recent:
-                marker = "+"
-            elif job_num == second_most_recent:
-                marker = "-"
-            else:
-                marker = " "
-            
-            status_padded = "Running".ljust(24)
-            line = f"[{job_num_val}]{marker}  {status_padded}{command}"
-            output.append(line + "\n")
+            for job_num in job_numbers:
+                job_num_val, process, command = background_jobs[job_num]
+                
+                if job_num == most_recent:
+                    marker = "+"
+                elif job_num == second_most_recent:
+                    marker = "-"
+                else:
+                    marker = " "
+                
+                status_padded = "Running".ljust(24)
+                line = f"[{job_num_val}]{marker}  {status_padded}{command}"
+                running_output.append(line + "\n")
         
-        return "".join(output)
+        # Combine both outputs: Done lines come first, followed immediately by Running lines
+        return done_output + "".join(running_output)
 
     return ""
-
-
 def main():
     global job_counter, background_jobs
     
