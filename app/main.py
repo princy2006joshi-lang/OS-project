@@ -144,48 +144,6 @@ def run_external(
         raise
 
 
-def run_pipeline(left_parts, right_parts):
-    """Executes a dual-command pipeline cleanly using non-blocking sub-processes."""
-    left_cmd = left_parts[0]
-    left_args = left_parts[1:]
-    right_cmd = right_parts[0]
-    right_args = right_parts[1:]
-
-    left_exe = find_executable(left_cmd)
-    right_exe = find_executable(right_cmd)
-
-    if not left_exe:
-        print(f"{left_cmd}: command not found")
-        return
-    if not right_exe:
-        print(f"{right_cmd}: command not found")
-        return
-
-    try:
-        # Start the upstream command, sending its stdout to a pipe buffer
-        p1 = subprocess.Popen(
-            [left_cmd] + left_args,
-            executable=left_exe,
-            stdout=subprocess.PIPE
-        )
-        
-        # Start downstream command, reading its stdin straight from p1's stdout
-        p2 = subprocess.Popen(
-            [right_cmd] + right_args,
-            executable=right_exe,
-            stdin=p1.stdout
-        )
-
-        # Allow p1 to receive a SIGPIPE signal if p2 terminates early
-        p1.stdout.close()
-        
-        # Wait synchronously for both processes to complete execution
-        p2.wait()
-        p1.wait()
-    except Exception as e:
-        print(f"pipeline error: {str(e)}")
-
-
 def check_and_reap_jobs():
     global background_jobs
     output = []
@@ -236,6 +194,8 @@ def execute_builtin(parts):
         return os.getcwd() + "\n"
 
     if cmd == "type":
+        if len(parts) < 2:
+            return ""
         target = parts[1]
         if target in BUILTINS:
             return f"{target} is a shell builtin\n"
@@ -287,6 +247,78 @@ def execute_builtin(parts):
     return ""
 
 
+def run_pipeline_command_in_child(parts, stdin_fd, stdout_fd):
+    """Executes a single component of a pipeline inside a forked child process."""
+    # Redirect standard streams to the pipeline ends
+    if stdin_fd is not None:
+        os.dup2(stdin_fd, 0)
+        os.close(stdin_fd)
+    if stdout_fd is not None:
+        os.dup2(stdout_fd, 1)
+        os.close(stdout_fd)
+
+    # Clean up file structures and process redirections
+    parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
+    if not parts:
+        sys.exit(0)
+
+    cmd = parts[0]
+
+    if out_file:
+        fd = os.open(out_file, os.O_CREAT | os.O_WRONLY | (os.O_APPEND if append_out else os.O_TRUNC), 0o666)
+        os.dup2(fd, 1)
+        os.close(fd)
+    if err_file:
+        fd = os.open(err_file, os.O_CREAT | os.O_WRONLY | (os.O_APPEND if append_err else os.O_TRUNC), 0o666)
+        os.dup2(fd, 2)
+        os.close(fd)
+
+    # 1. Handle Builtins inside the child process
+    if cmd in BUILTINS:
+        output = execute_builtin(parts)
+        if output:
+            sys.stdout.write(output)
+            sys.stdout.flush()
+        sys.exit(0)
+
+    # 2. Handle External commands inside the child process
+    exe = find_executable(cmd)
+    if exe:
+        try:
+            os.execv(exe, [cmd] + parts[1:])
+        except Exception:
+            sys.exit(1)
+    else:
+        sys.stderr.write(f"{cmd}: command not found\n")
+        sys.exit(127)
+
+
+def run_pipeline(left_parts, right_parts):
+    """Executes a dual pipeline connecting commands (builtins or external)."""
+    # Create an OS pipe
+    pipe_r, pipe_w = os.pipe()
+
+    # Fork Left process
+    pid1 = os.fork()
+    if pid1 == 0:
+        os.close(pipe_r)  # Left command does not read from the pipe
+        run_pipeline_command_in_child(left_parts, stdin_fd=None, stdout_fd=pipe_w)
+
+    # Fork Right process
+    pid2 = os.fork()
+    if pid2 == 0:
+        os.close(pipe_w)  # Right command does not write to the pipe
+        run_pipeline_command_in_child(right_parts, stdin_fd=pipe_r, stdout_fd=None)
+
+    # Close parent ends of the pipe
+    os.close(pipe_r)
+    os.close(pipe_w)
+
+    # Wait for both child processes to exit
+    os.waitpid(pid1, 0)
+    os.waitpid(pid2, 0)
+
+
 def main():
     global background_jobs
 
@@ -321,7 +353,6 @@ def main():
             left_command_parts = parts[:pipe_index]
             right_command_parts = parts[pipe_index + 1:]
             
-            # Clean up out-of-bounds syntax errors
             if left_command_parts and right_command_parts:
                 run_pipeline(left_command_parts, right_command_parts)
             continue
