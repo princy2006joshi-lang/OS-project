@@ -144,8 +144,49 @@ def run_external(
         raise
 
 
+def run_pipeline(left_parts, right_parts):
+    """Executes a dual-command pipeline cleanly using non-blocking sub-processes."""
+    left_cmd = left_parts[0]
+    left_args = left_parts[1:]
+    right_cmd = right_parts[0]
+    right_args = right_parts[1:]
+
+    left_exe = find_executable(left_cmd)
+    right_exe = find_executable(right_cmd)
+
+    if not left_exe:
+        print(f"{left_cmd}: command not found")
+        return
+    if not right_exe:
+        print(f"{right_cmd}: command not found")
+        return
+
+    try:
+        # Start the upstream command, sending its stdout to a pipe buffer
+        p1 = subprocess.Popen(
+            [left_cmd] + left_args,
+            executable=left_exe,
+            stdout=subprocess.PIPE
+        )
+        
+        # Start downstream command, reading its stdin straight from p1's stdout
+        p2 = subprocess.Popen(
+            [right_cmd] + right_args,
+            executable=right_exe,
+            stdin=p1.stdout
+        )
+
+        # Allow p1 to receive a SIGPIPE signal if p2 terminates early
+        p1.stdout.close()
+        
+        # Wait synchronously for both processes to complete execution
+        p2.wait()
+        p1.wait()
+    except Exception as e:
+        print(f"pipeline error: {str(e)}")
+
+
 def check_and_reap_jobs():
-    """Checks all background jobs. Reaps exited ones and returns their formatted Done lines."""
     global background_jobs
     output = []
     job_numbers = sorted(background_jobs.keys())
@@ -186,7 +227,6 @@ def check_and_reap_jobs():
 
 def execute_builtin(parts):
     global background_jobs
-
     cmd = parts[0]
 
     if cmd == "echo":
@@ -251,7 +291,6 @@ def main():
     global background_jobs
 
     while True:
-        # Check and display completed jobs BEFORE showing the prompt
         reaped_output = check_and_reap_jobs()
         if reaped_output:
             print(reaped_output, end="")
@@ -276,12 +315,22 @@ def main():
             if not parts:
                 continue
 
+        # Pipeline detection logic
+        if "|" in parts:
+            pipe_index = parts.index("|")
+            left_command_parts = parts[:pipe_index]
+            right_command_parts = parts[pipe_index + 1:]
+            
+            # Clean up out-of-bounds syntax errors
+            if left_command_parts and right_command_parts:
+                run_pipeline(left_command_parts, right_command_parts)
+            continue
+
         parts, out_file, err_file, append_out, append_err = parse_redirection(parts)
         if not parts:
             continue
         cmd = parts[0]
 
-        # ALWAYS CREATE FILES (critical for tester expectations)
         if out_file:
             open(out_file, "a" if append_out else "w").close()
         if err_file:
@@ -304,31 +353,22 @@ def main():
 
         if cmd in BUILTINS:
             output = execute_builtin(parts)
-
             if out_file:
                 with open(out_file, "a" if append_out else "w") as f:
                     f.write(output)
             else:
                 if output:
                     print(output, end="")
-
             continue
 
         if find_executable(cmd):
             if background:
-                # Find the smallest positive integer index not currently active
                 assigned_id = 1
                 while assigned_id in background_jobs:
                     assigned_id += 1
 
                 process = run_external(
-                    cmd,
-                    parts[1:],
-                    out_file,
-                    err_file,
-                    append_out,
-                    append_err,
-                    background=True,
+                    cmd, parts[1:], out_file, err_file, append_out, append_err, background=True
                 )
                 background_jobs[assigned_id] = (assigned_id, process, line)
                 print(f"[{assigned_id}] {process.pid}")
